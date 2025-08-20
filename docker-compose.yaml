@@ -1,0 +1,84 @@
+version: '3'
+
+services: 
+  app:
+    build:
+      dockerfile: Dockerfile
+      context: .
+    image: marcelofelixsalgado/financial-template-api
+    container_name: financial-template-api
+    entrypoint: dockerize -wait tcp://db:3306 -timeout 30000s /app/financial-template-api
+    ports: 
+      - "8081:8081"
+    networks: 
+      - financial-template-network
+    depends_on: 
+       - db       
+
+  db:
+    image: mysql:5.7
+    command: --innodb-use-native-aio=0
+    container_name: financial-template-db
+    restart: always
+    tty: true
+    volumes: 
+      - ./scripts/database:/docker-entrypoint-initdb.d
+      - ./mysql:/var/lib/mysql
+    ports: 
+      - "3306:3306"
+    environment: 
+      - MYSQL_DATABASE=financial_TEMPLATE_db
+      - MYSQL_ROOT_PASSWORD=root      
+    networks: 
+      - financial-template-network
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:latest
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+    extra_hosts:
+      - "host.docker.internal:172.17.0.1"
+    networks: 
+      - financial-template-network
+
+  kafka:
+    image: confluentinc/cp-kafka:6.0.0
+    depends_on:
+      - zookeeper
+    ports:
+      - "9092:9092"
+      - "9094:9094"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_LISTENERS: INTERNAL://0.0.0.0:9092,OUTSIDE://0.0.0.0:9094
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,OUTSIDE://localhost:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,OUTSIDE:PLAINTEXT
+    extra_hosts:
+      - "host.docker.internal:172.17.0.1"
+    networks: 
+      - financial-template-network
+
+  control-center:
+    image: confluentinc/cp-enterprise-control-center:6.0.0
+    hostname: control-center
+    depends_on:
+      - kafka
+    ports:
+      - "9021:9021"
+    environment:
+      CONTROL_CENTER_BOOTSTRAP_SERVERS: 'kafka:9092'
+      CONTROL_CENTER_REPLICATION_FACTOR: 1
+      CONTROL_CENTER_CONNECT_CLUSTER: http://kafka-connect:8083
+      PORT: 9021
+    extra_hosts:
+      - "host.docker.internal:172.17.0.1"
+    networks: 
+      - financial-template-network
+      
+networks: 
+  financial-template-network:
+    name: financial-template-network
+    driver: bridge
